@@ -1,0 +1,11 @@
+# Goal 3 model pipeline (Python 3.11+). Install from the repository root:
+#   python -m venv .venv && .venv/bin/pip install -r goal3_2_model/requirements.txt
+numpy>=2.0
+pandas>=2.2
+scipy>=1.13
+scikit-learn>=1.6
+statsmodels>=0.14
+matplotlib>=3.9
+pyyaml>=6.0
+joblib>=1.4
+hmmlearn>=0.3.3      # A5 hidden Markov model

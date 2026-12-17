@@ -1,0 +1,8 @@
+detrend=False gap>  0s onsets= 92 family-wise band=+-0.39z lags beyond band=0
+detrend=False gap> 30s onsets= 39 family-wise band=+-0.57z lags beyond band=0
+detrend=False gap> 60s onsets= 26 family-wise band=+-0.70z lags beyond band=0
+detrend=False gap> 90s onsets= 20 family-wise band=+-0.84z lags beyond band=0
+detrend=True gap>  0s onsets= 92 family-wise band=+-0.37z lags beyond band=0
+detrend=True gap> 30s onsets= 39 family-wise band=+-0.58z lags beyond band=0
+detrend=True gap> 60s onsets= 26 family-wise band=+-0.71z lags beyond band=0
+detrend=True gap> 90s onsets= 20 family-wise band=+-0.85z lags beyond band=0

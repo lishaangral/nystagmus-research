@@ -1,0 +1,6 @@
+H= 10s A4-raw       pooled AUC=0.454 within-day AUC=0.524
+H= 30s A4-raw       pooled AUC=0.438 within-day AUC=0.512
+H= 60s A4-raw       pooled AUC=0.452 within-day AUC=0.546
+H= 10s A4-raw+hist  pooled AUC=0.701 within-day AUC=0.573
+H= 30s A4-raw+hist  pooled AUC=0.620 within-day AUC=0.551
+H= 60s A4-raw+hist  pooled AUC=0.582 within-day AUC=0.581

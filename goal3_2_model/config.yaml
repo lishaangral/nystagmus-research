@@ -1,0 +1,50 @@
+# Goal 3 onset-risk forecasting: every tunable value lives here.
+# Each value is justified in DECISIONS.md (decision ID in the comment).
+
+paths:
+  sessions: ../goal3_1_recording/private_data/sessions   # relative to goal3_2_model/
+  results: ../goal3_3_results            # a1, a1r, comparison, final, tables, logs
+  results_extra: ../goal3_4_results_a2_a5  # a2, a3, a3_dynamic, a4, a5
+
+grid_step_s: 1.0          # D04: one decision per second
+warmup_s: 30              # D05: minimum heartbeat history before the first decision
+
+rr:
+  valid_min_ms: 300       # D02: same physiological range as the recorder's Valid flag
+  valid_max_ms: 2000
+  artefact_rel_threshold: 0.20   # D03: reject beats deviating >20% from the local median
+  artefact_median_beats: 11      # D03: trailing median of the previous 11 kept beats
+
+features:
+  windows_s: [10, 15, 30, 60, 120, 300]   # D07: multi-scale history, 10 s to 5 min
+  rise_edge_s: 5                          # D08: Finding 3 "starting level" = first 5 s
+  min_beats: 3                            # D07: minimum beats for a window statistic
+  zscore_min_periods: 30                  # D09: causal within-session standardisation
+  hawkes_tau_s: [10, 30, 100, 300]        # D10: self-excitation time constants
+
+labels:
+  horizons_s: [5, 10, 20, 30, 60, 120]    # D11: forecast horizons swept, not fixed
+  horizons_main_s: [10, 30, 60]           # D11: horizons for A2+ comparisons
+  min_lead_s: 1                           # D12: = annotation resolution (1 s)
+
+evaluation:
+  fa_budgets_per_h: [2, 5, 10, 20]        # D16: false-alarm budgets reported (OPEN: primary B)
+  n_thresholds: 100                       # D16: threshold candidates for budget search
+  n_alarm_surrogates: 1000                # D17: chance-level warning system
+  n_model_surrogates: 49                  # D17: full-refit event-time surrogates
+  seed: 20261204
+
+a1:
+  C: [0.01, 0.1, 1.0]                     # D14: inverse penalty strength grid
+  l1_ratio: [0.1, 0.5, 0.9]               # D14: elastic-net mixing grid
+  max_iter: 5000
+
+a2:
+  max_depth: [2, 3]                       # D22: shallow trees, ~90 events
+  max_iter: [100, 300]                    # D22: number of boosting rounds
+  learning_rate: 0.05                     # D22
+  min_samples_leaf: 100                   # D22
+  l2_regularization: 1.0                  # D22
+
+a4:
+  C: [0.001, 0.01, 0.1]                   # D25: strong L2 for ~1,500 transform features

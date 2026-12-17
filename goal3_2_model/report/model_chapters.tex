@@ -1,0 +1,821 @@
+% =============================================================================
+%  FORECASTING, APPLICATIONS AND FUTURE WORK
+%  Paste after Chapter 7 (findings). Replace the old Section 8.2 (Future Work)
+%  with Chapter "Future Work" at the end of this file.
+%  Needs in the preamble:  \usepackage{colortbl}   (for the highlighted rows)
+%  Figures: upload goal3_2_model/report/figures/*.png to an Overleaf folder
+%           named  model_figures/
+% =============================================================================
+
+\chapter{Forecasting the Onset of Head Oscillations}
+\label{ch:forecasting}
+
+Chapter~7 described what the heartbeat looked like before, during and after the
+92 verified head oscillations. This chapter asks a practical question:
+\textbf{using only the heartbeats recorded so far, can we tell when an
+oscillation is about to begin?} We built and tested six modelling approaches.
+Each one changes a single thing from the one before it, so that every
+difference in the results can be traced to that change.
+
+% -----------------------------------------------------------------------------
+\section{What the Model Should Do}
+\label{sec:fc-task}
+
+\subsection{Forecasting instead of a yes-or-no alarm}
+A model can answer a question in two ways. An \emph{alarm} says ``yes'' or
+``no''. A \emph{forecast} gives a probability, for example ``there is a 40\%
+chance that an oscillation will start in the next 60 seconds'', and an alarm
+can then be raised whenever this probability crosses a chosen level. Epilepsy
+research moved from alarms to forecasts for the same reason that applies here:
+the exact moment of an event is hard to predict, but periods of higher and
+lower risk can still be told apart~\cite{kuhlmann2018seizure,stirling2021wearable}.
+
+Our exploration of the eight recordings supported this choice. We found no sharp
+change in the heartbeat in the seconds just before onset. Instead, onsets were
+more likely during stretches of several minutes in which the heart rate was
+lower than usual for that day. A slowly changing risk suits a forecast better
+than a fixed-time alarm.
+
+We therefore define the task as follows. \textbf{Every second, the model
+estimates the probability that a verified oscillation will begin within the
+next $H$ seconds}, where $H$ is the forecast horizon.
+
+\subsection{Lessons from the first attempt}
+Section~7.3.4 reported a first attempt at prediction. It taught us what to
+change. Table~\ref{tab:fc-lessons} lists each problem and how this chapter
+addresses it.
+
+\begin{table}[H]
+\centering
+\caption{Problems in the first prediction attempt (Section 7.3.4) and how they
+were fixed.}
+\label{tab:fc-lessons}
+\small
+\begin{tabularx}{\textwidth}{@{} L{4.2cm} Y Y @{}}
+\toprule
+\textbf{First attempt} & \textbf{Why it is a problem} & \textbf{What we did instead} \\
+\midrule
+Kept 18 oscillations and 18 matched quiet periods & Only 36 examples: the
+uncertainty on 66.7\% accuracy is about $\pm 15$ percentage points & A decision
+every second of every recording: 16,954 decisions and all 92 oscillations \\
+Removed oscillations that overlapped earlier ones & 66 of the 92 onsets follow
+another within 60\,s. Clustering is part of the behaviour we want to predict &
+Every onset is a target. Only the seconds \emph{during} an oscillation are
+skipped~\cite{andersen1982cox,kelly2000recurrent} \\
+Heartbeat history of 15--60\,s & Our strongest signal appeared over about
+5 minutes & Six history windows from 10\,s to 300\,s; the model picks which
+matter \\
+Horizons of 1, 2 or 5\,s & The video labels are only accurate to about 1\,s &
+Horizons from 5\,s to 180\,s, including one model that serves every horizon \\
+Best of 36 settings reported on the examples used to choose it & Picking the
+best result on the same data makes it look better than it
+is~\cite{varma2006bias,cawley2010overfitting} & Settings and alarm levels
+chosen only on training days (Section~\ref{sec:fc-validation}) \\
+Accuracy as the main score & Onsets are rare: a model that always says ``no''
+is 89--97\% accurate & Event-level and per-second scores, compared with a random
+alarm (Section~\ref{sec:fc-metrics}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% -----------------------------------------------------------------------------
+\section{Data Used for Modelling}
+\label{sec:fc-data}
+
+We used the eight recordings described in Chapter~7: the RR intervals from the
+Polar~H9 and the start and end times of the 92 oscillations verified on video.
+Before modelling, the RR intervals were cleaned with three rules.
+
+\begin{enumerate}[leftmargin=*]
+\item \textbf{Range check.} Intervals outside 300--2000\,ms were removed, the
+same range the recording software uses. This removed 12 of 23,916 intervals.
+\item \textbf{Artefact check.} An interval was removed if it differed by more
+than 20\% from the median of the previous 11 intervals. Filters of this kind
+are the standard way to remove false beats automatically~\cite{peltola2012editing}.
+The check looks only backwards in time, so it can run live. It removed 299
+intervals (1.25\%), in line with the 99.6\% beat-detection quality reported
+for Polar chest straps against a Holter ECG~\cite{gilgenammann2019polar}.
+\item \textbf{Timing resets.} Beat-to-beat differences were never calculated
+across a point where the recording software re-anchored its clock.
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\caption{The modelling dataset. A ``positive'' second is one followed by an
+oscillation onset within $H$ seconds.}
+\label{tab:fc-data}
+\small
+\begin{tabular}{@{} l r @{}}
+\toprule
+Recordings & 8 (6 with oscillations, 2 without) \\
+Recording time & 291.5 minutes \\
+RR intervals used & 23,605 of 23,916 \\
+Verified oscillation onsets & 92 (91 scorable\footnotemark) \\
+Decision seconds & 16,954 \\
+\midrule
+Positive seconds, $H = 10$\,s & 821 (4.9\%) \\
+Positive seconds, $H = 30$\,s & 1,855 (11.1\%) \\
+Positive seconds, $H = 60$\,s & 2,783 (16.8\%) \\
+Positive seconds, $H = 120$\,s & 3,930 (24.2\%) \\
+\bottomrule
+\end{tabular}
+\end{table}
+\footnotetext{One onset occurred before 30 seconds of heartbeat history were
+available, so no forecast could be made for it.}
+
+% -----------------------------------------------------------------------------
+\section{How a Forecast Is Made}
+\label{sec:fc-forecast}
+
+Figure~\ref{fig:fc-timeline} shows one decision. At second $t$ the model looks
+back over the heartbeats it has already received and forecasts whether an
+onset will occur in the next $H$ seconds.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{model_figures/fig_decision_timeline.png}
+\caption{One forecast. At decision second $t$, the model uses heartbeat history
+over six windows (10 to 300\,s) and asks whether an onset will occur within the
+forecast horizon $H$. Seconds during an oscillation are not decision points,
+because a new oscillation cannot start while one is in progress.}
+\label{fig:fc-timeline}
+\end{figure}
+
+\subsection{Rules that keep the forecast honest}
+\begin{itemize}[leftmargin=*]
+\item \textbf{Only the past is used.} A heartbeat is used at second $t$ only if
+the laptop had received it by $t$. Earlier oscillations are used only if they
+had already started. These rules are checked by automated tests in the code.
+\item \textbf{One decision per second.} The video labels have one-second
+resolution, so finer steps add no information.
+\item \textbf{30 seconds of warm-up.} Each recording's first forecast is made
+after 30\,s of heartbeats, the shortest length over which beat-to-beat
+variability (RMSSD) agrees well with longer recordings~\cite{munoz2015ultrashort}.
+\item \textbf{Unknown endings are not treated as ``no''.} Near the end of a
+recording we cannot know whether an onset would have followed. These seconds
+are left out rather than counted as negatives~\cite{singer1993discrete}.
+\end{itemize}
+
+\subsection{What the model sees}
+\label{sec:fc-features}
+
+\textbf{Heartbeat features.} For each of six history windows (10, 15, 30, 60,
+120 and 300\,s) we calculated six measures. The 300\,s window is the standard
+short-term heart rate variability recording~\cite{taskforce1996hrv}. The 15\,s
+window repeats Finding~2.
+
+\begin{table}[H]
+\centering
+\caption{Heartbeat measures, each calculated over six history windows.}
+\label{tab:fc-features}
+\small
+\begin{tabularx}{\textwidth}{@{} L{3.6cm} Y @{}}
+\toprule
+\textbf{Measure} & \textbf{What it describes} \\
+\midrule
+Mean RR & Average gap between beats. A longer gap means a lower heart rate. \\
+SD of RR & How much the gaps vary. \\
+RR coefficient of variation & SD divided by the mean, in percent (Finding 2). \\
+ln RMSSD & Size of the change from one gap to the next, on a log
+scale~\cite{plews2013lnrmssd}. \\
+RR slope & Whether the gaps are getting longer or shorter. \\
+RR rise & Last 5\,s of the window minus its first 5\,s (Finding 3). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Comparing within the same day.} Resting heart rate differed from day to
+day. When all days were pooled, this difference alone created an apparent
+effect that disappeared within individual days. Each measure was therefore
+compared with the same recording's own earlier values (a running $z$-score),
+which separates changes within a day from differences between
+days~\cite{enders2007centering}.
+
+\textbf{Event history.} Oscillations cluster in time. A model that knows only
+when earlier oscillations happened is a strong reference, so every heartbeat
+model must beat it. The history features are: time since the last oscillation
+ended, whether any oscillation has occurred yet, the number of onsets in the
+last 60\,s and 300\,s, and four sums of past onsets that fade with time
+constants of 10, 30, 100 and 300\,s. The fading sums follow the self-exciting
+process of Hawkes~\cite{hawkes1971spectra}, in which each event briefly raises
+the chance of another.
+
+% -----------------------------------------------------------------------------
+\section{How the Models Were Trained and Tested}
+\label{sec:fc-validation}
+
+\subsection{Testing on days the model has not seen}
+We used nested leave-one-day-out testing (Figure~\ref{fig:fc-validation}). Each
+of the eight recording days was held out once as the test day. On the remaining
+seven days, an inner loop chose the model settings and the alarm level. Only
+then was the model applied to the test day. The test day was never used for
+any choice~\cite{varma2006bias,cawley2010overfitting}. The two recordings
+without oscillations stayed in the data, where they show how often a model
+raises an alarm when nothing happens. Models built for one person and tested
+across that person's recordings are the standard design in heartbeat-based
+seizure prediction~\cite{billeci2018hrvseizure}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{model_figures/fig_validation.png}
+\caption{Nested leave-one-day-out testing. Settings are chosen by log loss, a
+scoring rule that rewards honest probabilities~\cite{gneiting2007scoring}.
+Alarm levels are chosen to meet a false-alarm budget. Both choices use only the
+seven training days.}
+\label{fig:fc-validation}
+\end{figure}
+
+\subsection{Rare events}
+Positive seconds make up only 5--24\% of the data. We did not rebalance the
+data by oversampling or undersampling, because doing so distorts the
+probabilities without improving the model's ability to tell positive from
+negative seconds~\cite{vandengoorbergh2022imbalance}. Instead, the rarity of
+onsets is handled by choosing the alarm level.
+
+\subsection{How performance was measured}
+\label{sec:fc-metrics}
+
+For the intended use, missing an oscillation is the most costly error. A model
+cannot simply raise its sensitivity, however, because an alarm that is always
+on catches every oscillation and is useless. Seizure-prediction research
+therefore reports sensitivity at a fixed false-alarm
+rate~\cite{winterhalder2003spc}, and too many unnecessary alarms lead users to
+ignore warnings~\cite{sendelbach2013alarm}. We followed this rule: \textbf{the
+alarm level is the lowest one that keeps false alarms at or below 10 per hour
+on the training days}. For comparison, the participant's oscillations occurred
+at about 19 per hour on average.
+
+We report three groups of scores.
+\begin{enumerate}[leftmargin=*]
+\item \textbf{Event level (main result).} An oscillation counts as
+\emph{warned} if the alarm was on at some point in the $H$ seconds before it
+(at least 1\,s before onset). We report warned and missed oscillations, false
+alarms per hour and the share of time the alarm is on.
+\item \textbf{Comparison with a random alarm.} The same alarm sequence is
+shifted to a random position within each day 1,000 times. The shifted alarms
+are on for exactly as long, so a model must beat them to show that it times
+its alarms well~\cite{snyder2008statistics}. The $p$-value is the share of
+shifted alarms that warn at least as many oscillations.
+\item \textbf{Per-second scores.} The full confusion matrix (TP, FP, FN, TN)
+with sensitivity, specificity, positive and negative predictive value (PPV,
+NPV), F1, F2, the Matthews correlation coefficient
+(MCC)~\cite{chicco2020mcc}, ROC-AUC, PR-AUC~\cite{saito2015pr}, Brier skill
+and calibration slope~\cite{steyerberg2010performance,vancalster2019calibration}.
+\end{enumerate}
+
+ROC-AUC is reported in two ways. \textbf{Full} pools every second from every
+test day. \textbf{Within-day} scores each test day on its own and averages the
+six days with oscillations. Within-day AUC answers the question that matters
+for a live warning: on a given day, does the risk rise before the oscillations?
+
+% -----------------------------------------------------------------------------
+\section{The Six Approaches}
+\label{sec:fc-approaches}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{model_figures/fig_approach_ladder.png}
+\caption{The six approaches. Each changes one thing from the one before it.}
+\label{fig:fc-ladder}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{What each approach changes and why.}
+\label{tab:fc-approaches}
+\small
+\begin{tabularx}{\textwidth}{@{} L{2.4cm} L{3.2cm} Y @{}}
+\toprule
+\textbf{Approach} & \textbf{What changes} & \textbf{Question it answers} \\
+\midrule
+A0 Reference & (event history only) & How much can be forecast from clustering
+alone? \\
+A1 Logistic hazard & adds heartbeat features & Does the heartbeat forecast
+onset? Which measures and history lengths matter? \\
+A2 Boosted trees & the learner & Do non-linear patterns help? \\
+A3 One-second hazard & the target & Can one model serve every horizon? \\
+A4 MiniRocket & the features & Do hand-built measures miss information in the
+raw heartbeats? \\
+A5 HMM states & the representation & Does a heartbeat state found without
+labels explain when oscillations occur? \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{A0: Event history only}
+\textbf{What.} A logistic regression that sees only the event-history features.
+
+\textbf{Why.} Because oscillations cluster, the time since the last oscillation
+already says a lot about the next one. A0 measures this, so we can see whether
+the heartbeat adds anything beyond it.
+
+\textbf{Result.} A0 is a strong reference. At $H = 30$\,s it warned 71 of 91
+oscillations at 11.0 false alarms per hour, against 54.7\% for the random alarm
+($p = 0.007$). It has no information before the first oscillation of a day.
+
+\subsection{A1: Logistic hazard with heartbeat features}
+\textbf{What.} The forecast is a logistic regression fitted at every decision
+second. This is the discrete-time form of survival
+analysis~\cite{singer1993discrete}, and refitting at each second gives a
+forecast that updates over time~\cite{vanhouwelingen2007landmark}. We used an
+elastic-net penalty~\cite{zou2005elasticnet} because the 36 heartbeat features
+are strongly correlated: the penalty selects useful windows and keeps
+correlated ones together. Penalty strength and mix were chosen from
+$C \in \{0.01, 0.1, 1\}$ and $\alpha \in \{0.1, 0.5, 0.9\}$ in the inner loop.
+
+\textbf{Why first.} A review of 71 clinical prediction studies found no average
+advantage of machine learning over logistic regression~\cite{christodoulou2019ml}.
+It is the right first model, and a more complex model has to beat it.
+
+\textbf{Which heartbeat measures matter?} We added the measures one at a time
+(Figure~\ref{fig:fc-signature}, Table~\ref{tab:fc-signature}).
+\begin{itemize}[leftmargin=*]
+\item \textbf{Mean RR alone was the best set}: within-day AUC 0.708, 0.716 and
+0.708 at $H = 10$, 30 and 60\,s. A longer RR interval (lower heart rate) meant
+higher risk.
+\item \textbf{Adding the coefficient of variation (Finding 2) did not help}
+and lowered the AUC at 30 and 60\,s.
+\item \textbf{Adding the RR rise (Finding 3) changed the AUC by at most 0.006.}
+\item \textbf{On their own, both signatures scored at or below chance} on unseen
+days (0.42--0.50).
+\end{itemize}
+The likely reason is that the coefficient of variation is the SD divided by
+mean RR. When the heart rate is lower, mean RR is longer and the coefficient
+falls even if the SD does not change. Finding~2 may therefore reflect heart-rate
+level rather than a separate change in variability.
+
+\textbf{Is the mean-RR signal real?} We shifted every day's oscillation times
+by a random amount, kept the gaps between them unchanged, and refitted the
+whole model 49 times~\cite{andrzejak2003surrogates}. The real model (within-day
+AUC 0.708 at 10\,s) beat all 49 shifted versions (mean 0.510, highest
+0.646; $p = 0.02$).
+
+\textbf{Limitation found.} On its own, mean RR could not set the alarm level for
+a new day. Because each day is compared with itself, the model cannot tell a
+day with 56 oscillations from a day with none, and an alarm level learned on
+other days warned only 4 of 91 oscillations. Adding event history fixed this:
+A1 with mean RR and history warned 65 of 91 at $H = 30$\,s (random alarm
+43.5\%, $p = 0.009$).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{model_figures/fig_signature_check.png}
+\caption{Adding heartbeat measures one at a time. Mean RR alone gives the best
+within-day AUC on unseen days. The Finding~2 and Finding~3 signatures add
+nothing and score at or below chance on their own.}
+\label{fig:fc-signature}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Change in within-day AUC when a measure is added, paired by test day
+(95\% bootstrap interval over days).}
+\label{tab:fc-signature}
+\small
+\begin{tabular}{@{} l c c c @{}}
+\toprule
+\textbf{Change} & $H = 10$\,s & $H = 30$\,s & $H = 60$\,s \\
+\midrule
++ CV (Finding 2) & $-0.001$ [$-0.008$, 0.004] & $-0.049$ [$-0.105$, $-0.010$] & $-0.057$ [$-0.121$, $-0.011$] \\
++ RR rise (Finding 3) & $-0.001$ [$-0.002$, 0.000] & $-0.006$ [$-0.016$, 0.001] & $+0.001$ [$-0.008$, 0.011] \\
+All six vs mean RR & $-0.026$ [$-0.078$, 0.009] & $-0.090$ [$-0.197$, $-0.021$] & $-0.097$ [$-0.157$, $-0.042$] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Per-day recalibration (A1 and A3 variant).} We also tried giving the
+model today's oscillation rate so far, estimated from the onsets seen up to
+second $t$ with a Jeffreys prior~\cite{jeffreys1946prior}. This did not improve
+on event history, which already carries that information (Table~\ref{tab:fc-compare}).
+
+\subsection{A2: Gradient-boosted trees}
+\textbf{What.} The same features and testing, with the learner replaced by
+gradient-boosted decision trees~\cite{friedman2001gbm}, using the histogram
+method of LightGBM~\cite{ke2017lightgbm}. Settings: tree depth 2 or 3, 100 or
+300 rounds, learning rate 0.05, at least 100 seconds per leaf, L2 penalty 1.0.
+
+\textbf{Why.} Trees can capture thresholds and interactions, such as ``low heart
+rate \emph{and} a recent oscillation'', that a logistic regression cannot. They
+are often the strongest models on table-shaped data~\cite{grinsztajn2022tabular}.
+With only about 90 events we kept the trees shallow and the leaves large.
+
+\textbf{Result.} A2 was worse than A1. With mean RR and history, its
+within-day AUC was lower by 0.045 [0.009, 0.087] at 10\,s and 0.031
+[0.001, 0.079] at 30\,s. This agrees with the clinical review cited
+above~\cite{christodoulou2019ml}.
+
+\subsection{A3: One-second hazard (one model for every horizon)}
+\textbf{What.} Instead of a separate model for each horizon, A3 forecasts the
+chance $h$ that an onset starts in the next second. This is the grouped-time
+hazard model~\cite{prenticegloeckler1978}. The forecast for any horizon $H$
+then follows directly:
+\begin{equation}
+P(\text{onset within } H \text{ s}) = 1 - (1 - h)^{H}.
+\end{equation}
+
+\textbf{Why.} An application may want a different warning window, for example
+30\,s for a quick cue or 90\,s for a longer breathing exercise. A3 gives every
+horizon from one fitted model, with no retraining. This answers the
+requirement that horizons be dynamic rather than fixed.
+
+\textbf{Result.} A3 matched A1 at every horizon (within-day AUC 0.657 against
+0.650 at 30\,s), and its probabilities were the best calibrated: a calibration
+slope of 1.02 at 30\,s, where 1 is perfect. Its results across all horizons
+are given in Section~\ref{sec:fc-final}.
+
+\subsection{A4: Features learned from raw heartbeats (MiniRocket)}
+\textbf{What.} Instead of hand-built measures, A4 takes the last 300 seconds of
+RR intervals as a raw sequence and passes it through MiniRocket, a fast,
+near-deterministic method that turns a sequence into features using many small
+fixed filters~\cite{dempster2021minirocket}. We used 84 filters of length 9 at
+six spacings (1 to 32\,s) and three thresholds each, giving 1,512 features,
+followed by a strongly penalised logistic regression.
+
+\textbf{Why.} Hand-built measures may miss patterns in the raw beats. MiniRocket
+is among the most accurate time-series classifiers while needing far less data
+than deep networks~\cite{dempster2021minirocket,ismailfawaz2019dltsc}, which
+matters with about 90 events.
+
+\textbf{Result.} A4 was close to chance (within-day AUC 0.51--0.55), and with
+history it was the weakest history model. The simple mean-RR measure captures
+the useful information better than a large set of learned features.
+
+\subsection{A5: Heartbeat states found without labels (HMM)}
+\textbf{What.} First, principal component analysis~\cite{jolliffe2016pca}
+reduced the six mean-RR features to three components. The first component
+explained 71\% of the variation and weighted all six windows similarly, so it
+describes the overall RR level. A hidden Markov model~\cite{rabiner1989hmm}
+then divided each recording into hidden heartbeat states, with the number of
+states (2, 3 or 4) chosen by BIC~\cite{schwarz1978bic}. No oscillation labels
+were used. At each second, the model's estimate of which state the participant
+was in, calculated from the past only, was given to the A1 logistic model.
+
+\textbf{Why.} If oscillations depend on a slowly changing heartbeat state, a
+method that finds such states on its own should reveal it. This checks the A1
+result without using labels.
+
+\textbf{Result.} BIC chose four states. The onset rate rose with the RR level
+of the state, from 11.4 per hour in the state with the shortest RR intervals
+(highest heart rate) to 28.1 per hour in the state with the longest
+(Figure~\ref{fig:fc-hmm}), a 2.5-fold increase. With event history, A5 warned
+68 of 91 oscillations at $H = 30$\,s (random alarm 49.2\%, $p = 0.008$). When
+all models were compared at exactly the same false-alarm rate on the test days,
+it warned the most oscillations at 30\,s (66, against 65 for A0).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\textwidth]{model_figures/fig_hmm_states.png}
+\caption{Onset rate in each of the four heartbeat states found without labels,
+ordered by RR level. State~3 covered only 0.2 hours, so its rate is uncertain.}
+\label{fig:fc-hmm}
+\end{figure}
+
+% -----------------------------------------------------------------------------
+\section{Comparing All Approaches}
+\label{sec:fc-compare}
+
+Table~\ref{tab:fc-compare} compares every approach and variant on the same test
+days at $H = 30$\,s. Figure~\ref{fig:fc-compare} shows the two kinds of AUC.
+
+\begin{table}[H]
+\centering
+\caption{All approaches at $H = 30$\,s on unseen days, alarm level set for at
+most 10 false alarms per hour on the training days. ``Warned'' counts
+oscillations (of 91) with an alarm in the 30\,s before onset. ``Random'' is
+the share warned by the random alarm. Bold: best in column. Shaded: final
+model.}
+\label{tab:fc-compare}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{} l l c c c c c c c c @{}}
+\toprule
+ & & \multicolumn{2}{c}{\textbf{ROC-AUC}} & \textbf{PR-AUC} & \textbf{Brier} &
+\textbf{Warned} & \textbf{Random} & & \textbf{False} \\
+\textbf{Approach} & \textbf{Inputs} & \textbf{full} & \textbf{within-day} &
+\textbf{vs chance} & \textbf{skill} & \textbf{(of 91)} & \textbf{alarm} &
+$\boldsymbol{p}$ & \textbf{alarms/h} \\
+\midrule
+A0 & history & 0.821 & 0.607 & 4.20$\times$ & 0.222 & 71 & 54.7\% & 0.007 & 11.0 \\
+\midrule
+A1 & mean RR & 0.373 & \textbf{0.716} & 0.79$\times$ & $-0.081$ & 4 & 3.0\% & 0.375 & 5.6 \\
+A1 & all six measures & 0.338 & 0.625 & 0.74$\times$ & $-0.101$ & 4 & 2.8\% & 0.361 & 5.2 \\
+A1 & mean RR + history & 0.779 & 0.650 & 3.60$\times$ & 0.167 & 65 & 43.5\% & 0.009 & 11.2 \\
+A1 & mean RR + day rate + history & 0.783 & 0.633 & 3.62$\times$ & 0.163 & 65 & 42.5\% & 0.007 & 11.4 \\
+\midrule
+A2 & mean RR + history & 0.737 & 0.619 & 2.60$\times$ & 0.087 & 60 & 40.6\% & 0.017 & 11.0 \\
+A2 & all six + history & 0.692 & 0.584 & 2.13$\times$ & 0.038 & 50 & 32.0\% & 0.013 & 10.1 \\
+\midrule
+A3 & history & \textbf{0.826} & 0.605 & \textbf{4.22$\times$} & \textbf{0.223} & \textbf{73} & 57.0\% & \textbf{0.003} & 12.7 \\
+\rowcolor{red!10}
+A3 & mean RR + history & 0.787 & 0.657 & 3.89$\times$ & 0.187 & 62 & 41.8\% & 0.040 & 11.8 \\
+\midrule
+A4 & raw RR & 0.438 & 0.512 & 0.82$\times$ & $-0.230$ & 1 & 4.9\% & 0.956 & 9.0 \\
+A4 & raw RR + history & 0.620 & 0.551 & 1.35$\times$ & $-0.049$ & 32 & 21.7\% & 0.106 & 11.2 \\
+\midrule
+A5 & HMM states & 0.377 & 0.602 & 0.79$\times$ & $-0.080$ & 0 & 0.0\% & 1.000 & 0.0 \\
+A5 & HMM states + history & 0.799 & 0.621 & 3.83$\times$ & 0.190 & 68 & 49.2\% & 0.008 & 10.8 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{model_figures/fig_model_comparison.png}
+\caption{Full and within-day ROC-AUC at $H = 30$\,s. Models without event history
+rank seconds well within a day but cannot be compared across days, which is
+why their full AUC falls below 0.5.}
+\label{fig:fc-compare}
+\end{figure}
+
+\subsection{What the table shows}
+\begin{enumerate}[leftmargin=*]
+\item \textbf{The heartbeat improves the ranking of risk within a day.} Adding
+mean RR to event history raised within-day AUC on 5 or 6 of the 6 days, at every
+horizon (Figure~\ref{fig:fc-gain}). For A3 the gain over A0 was 0.047
+[0.019, 0.081], 0.048 [0.014, 0.090] and 0.038 [0.010, 0.067] at 10, 30 and
+60\,s.
+\item \textbf{Heartbeat models need event history to set the alarm level.}
+Without history, an alarm level learned on other days rarely fired on the test
+day.
+\item \textbf{At short horizons, history alone warns the most oscillations.}
+A3 with history only warned 73 of 91 at 30\,s. Adding mean RR improves the
+ranking but not the number of warned onsets at this horizon.
+\item \textbf{More complex models did not help.} Boosted trees (A2) and learned
+features (A4) were worse than the simple logistic models.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{model_figures/fig_heart_rate_gain.png}
+\caption{Within-day AUC on each test day for event history alone (A0) and with
+mean RR added (A1). Green lines show days where adding mean RR helped.}
+\label{fig:fc-gain}
+\end{figure}
+
+% -----------------------------------------------------------------------------
+\section{The Final Model}
+\label{sec:fc-final}
+
+We chose \textbf{A3 with mean RR and event history} as the final model, used
+with a 90-second horizon and at most 10 false alarms per hour. There are three
+reasons.
+\begin{enumerate}[leftmargin=*]
+\item It is the only model that gives every horizon from one fitted model, so
+the warning window can be changed without retraining.
+\item It includes the heartbeat signal, which improves the within-day ranking
+and is supported by both the supervised (A1) and unsupervised (A5) analyses.
+\item At 90\,s it is the only model that clearly beats the random alarm: it warns
+82 of 91 oscillations against 73.7\% for the random alarm ($p = 0.037$). History
+alone warns 83 of 91 at 90\,s, but its random alarm already reaches 80.0\%
+($p = 0.06$).
+\end{enumerate}
+
+\subsection{Performance at every horizon}
+Figure~\ref{fig:fc-horizon} and Table~\ref{tab:fc-horizon} show the final model
+from 5 to 180\,s.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{model_figures/fig_dynamic_horizon.png}
+\caption{Left: oscillations warned in advance at each horizon, with the random
+alarm (dotted). Right: reduction in missed oscillations compared with the
+random alarm. The model is most useful between 45 and 90\,s.}
+\label{fig:fc-horizon}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Final model at each horizon on unseen days (alarm level for at most
+10 false alarms per hour on the training days). The shaded row is the
+recommended setting.}
+\label{tab:fc-horizon}
+\small
+\begin{tabular}{@{} r c c c c c c @{}}
+\toprule
+\textbf{Horizon} & \textbf{Warned} & \textbf{Random} & \textbf{Fewer misses} & & \textbf{False} & \textbf{Alarm} \\
+\textbf{(s)} & \textbf{(of 91)} & \textbf{alarm} & \textbf{than random} & $\boldsymbol{p}$ & \textbf{alarms/h} & \textbf{on} \\
+\midrule
+10 & 35 (38.5\%) & 18.9\% & 24\% & 0.023 & 15.1 & 4.8\% \\
+20 & 56 (61.5\%) & 35.2\% & 41\% & 0.030 & 12.4 & 9.2\% \\
+30 & 62 (68.1\%) & 41.8\% & 45\% & 0.040 & 11.8 & 13.8\% \\
+45 & 72 (79.1\%) & 53.0\% & 56\% & 0.017 & 11.3 & 18.4\% \\
+60 & 77 (84.6\%) & 62.3\% & 59\% & 0.010 & 9.4 & 23.0\% \\
+\rowcolor{red!10}
+90 & \textbf{82 (90.1\%)} & 73.7\% & \textbf{62\%} & 0.037 & 9.7 & 31.8\% \\
+120 & 84 (92.3\%) & 82.8\% & 55\% & 0.130 & 10.0 & 42.0\% \\
+180 & 86 (94.5\%) & 92.5\% & 27\% & 0.455 & 7.9 & 49.2\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two points matter when reading this table. First, the alarm level is chosen on
+the training days, so on a new day the false-alarm rate can drift a little above
+the budget at short horizons (11.3--15.1 per hour at 10--45\,s). Second, beyond
+120\,s a random alarm does almost as well, because the alarm is on for nearly
+half the time.
+
+\subsection{Per-second results}
+Table~\ref{tab:fc-confusion} gives the full per-second scores, and
+Figure~\ref{fig:fc-confusion} shows the confusion matrices. Per-second
+sensitivity is lower than the share of oscillations warned. An oscillation
+counts as warned if the alarm was on for any second of its warning window,
+whereas per-second sensitivity counts every second of that window.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{model_figures/fig_confusion_final.png}
+\caption{Per-second confusion matrices of the final model at three horizons.}
+\label{fig:fc-confusion}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Per-second scores of the final model on unseen days.}
+\label{tab:fc-confusion}
+\small
+\begin{tabular}{@{} l c c c @{}}
+\toprule
+\textbf{Score} & $H = 30$\,s & $H = 60$\,s & $H = 90$\,s \\
+\midrule
+TP / FP & 1,037 / 1,276 & 1,667 / 2,137 & 2,194 / 3,015 \\
+FN / TN & 818 / 13,597 & 1,116 / 11,611 & 1,225 / 9,946 \\
+Sensitivity & 55.9\% & 59.9\% & 64.2\% \\
+Specificity & \textbf{91.4\%} & 84.5\% & 76.7\% \\
+PPV & 44.8\% & 43.8\% & 42.1\% \\
+NPV & \textbf{94.3\%} & \textbf{91.2\%} & 89.0\% \\
+Accuracy & 87.5\% & 80.3\% & 74.1\% \\
+Balanced accuracy & 73.7\% & 72.2\% & 70.5\% \\
+F1 / F2 & 0.498 / 0.533 & 0.506 / 0.558 & 0.509 / 0.581 \\
+MCC / Cohen's $\kappa$ & 0.430 / 0.427 & 0.394 / 0.387 & 0.357 / 0.343 \\
+ROC-AUC full / within-day & 0.787 / 0.657 & 0.760 / 0.631 & 0.745 / 0.607 \\
+PR-AUC vs chance & 3.9$\times$ & 2.8$\times$ & 2.4$\times$ \\
+Brier skill & 0.187 & 0.171 & 0.139 \\
+Calibration slope (ideal 1) & 1.02 & 0.86 & 0.75 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Scores above 90\% and what they mean}
+\begin{itemize}[leftmargin=*]
+\item \textbf{90.1\% of oscillations warned} at a 90\,s horizon (82 of 91), with
+62\% fewer missed oscillations than a random alarm that is on for the same
+time.
+\item \textbf{Negative predictive value of 94.3\%} at 30\,s: when the alarm is
+off, no oscillation starts in the next 30\,s 94.3\% of the time. Without a
+model, the figure is 88.9\%, so false ``all clear'' periods fall from 11.1\% to
+5.7\%, about half.
+\item \textbf{Specificity of 91.4\%} at 30\,s: 91.4\% of the seconds not
+followed by an oscillation are left without an alarm.
+\end{itemize}
+
+\subsection{An example day}
+Figure~\ref{fig:fc-timeline-example} shows the forecast during one unseen day.
+Risk stays low for the first 13 minutes, rises with the first cluster of
+oscillations, and falls back once they stop. The figure also shows the main
+weakness: the first oscillation of the cluster was not warned, because event
+history contributes nothing before it.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{model_figures/fig_risk_timeline.png}
+\caption{Forecast risk of onset within 60\,s during the recording of
+3~December, which the model had not seen. Green lines are verified onsets;
+the shaded areas show when the alarm was on.}
+\label{fig:fc-timeline-example}
+\end{figure}
+
+% -----------------------------------------------------------------------------
+\section{Verdict}
+\label{sec:fc-verdict}
+
+\begin{enumerate}[leftmargin=*]
+\item \textbf{The heartbeat carries information about upcoming oscillations.}
+In this participant, oscillations were more likely when the heart rate was
+lower than usual for that day. This was shown by the supervised models (A1,
+random-shift test $p = 0.02$) and by states found without labels (A5, 2.5 times
+the onset rate).
+\item \textbf{The useful signal is the heart-rate level over minutes, not
+short-term variability.} The Finding~2 and Finding~3 signatures did not help
+forecasts.
+\item \textbf{Clustering is the strongest single predictor.} Event history alone
+gives most of the alarm performance. The heartbeat improves the ranking of risk
+within a day and the margin over a random alarm at 45--90\,s.
+\item \textbf{Simple models were best.} Logistic models beat boosted trees and
+learned features.
+\item \textbf{Final model:} A3 with mean RR and event history, at a 90\,s
+horizon: 90.1\% of oscillations warned, 62\% fewer misses than chance, 9.7
+false alarms per hour.
+\end{enumerate}
+
+\subsection{Limitations}
+\begin{itemize}[leftmargin=*]
+\item \textbf{One participant.} All results describe this person's eight
+recordings. Patterns found in one person need not hold for
+others~\cite{fisher2018idiographic}.
+\item \textbf{Cost of a long horizon.} At 90\,s the alarm is on 32\% of the
+time, which may be too often for some uses.
+\item \textbf{First oscillation of a cluster.} The model rarely warns before
+the first oscillation of a day, because history adds nothing until one
+has occurred.
+\item \textbf{Activity was not recorded.} A lower heart rate could reflect calm,
+or a particular activity such as reading. Activity notes would separate the two.
+\item \textbf{Not yet tested live.} All tests replayed recorded data. A live
+test on new recordings is still needed.
+\end{itemize}
+
+% =============================================================================
+\chapter{Applications}
+\label{ch:applications}
+
+A forecast is useful only if someone can act on it. This chapter describes
+where an onset forecast could be used, and what the results of
+Chapter~\ref{ch:forecasting} mean in each case.
+
+\section{Just-in-Time Cues Before an Oscillation}
+\label{sec:app-jitai}
+
+The main use is a cue delivered when risk rises, before an oscillation starts:
+for example a prompt for slow breathing, a posture adjustment or a short visual
+break (Figure~\ref{fig:app-loop}). This design is called a just-in-time adaptive
+intervention: support given at the moment it is needed, based on the person's
+sensed state~\cite{nahumshani2018jitai}. Slow-breathing heart rate variability
+biofeedback is an established way to change autonomic
+state~\cite{lehrer2014hrvb}. The closest precedent is freezing of gait in
+Parkinson's disease, where ECG and skin-conductance data from wearables
+predicted 71.3\% of 184 freezing episodes, on average 4.2\,s in advance, so that
+cueing could start in time~\cite{mazilu2015fog}. Like our study, it uses a
+physiological signal to forecast a motor episode.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{model_figures/fig_application_loop.png}
+\caption{A just-in-time cue system built on the forecast. The person's
+response changes the heartbeat, which feeds the next forecast.}
+\label{fig:app-loop}
+\end{figure}
+
+With the final model at 90\,s, such a system would have cued before 9 in 10 of
+this participant's oscillations, with about 10 unnecessary cues per hour. A
+60\,s window lowers the time the cue is active from 32\% to 23\% while still
+covering 84.6\% of oscillations. The right setting depends on how intrusive the
+cue is, which only the user can judge.
+
+\section{Social and Work Situations}
+People with nystagmus report that standing out and not fitting in is one of the
+areas of daily life most affected by the condition~\cite{mclean2012living}, and
+nystagmus is associated with lower social function~\cite{pilling2005social}.
+This project began from the observation that others noticed the participant's
+head movements during moments of pressure. A discreet warning before a
+presentation or interview could let the person prepare, for example by
+adjusting posture or taking a pause.
+
+\section{A Possible Future Medical Need}
+The following scenario is hypothetical: we have no evidence that it occurs in
+infantile nystagmus. Suppose a person with nystagmus later develops a condition
+in which head oscillations trigger symptoms, such as neck pain or headache.
+Related conditions suggest this is plausible. In cervical dystonia, patients
+with head tremor report neck pain more often than those without (92.3\%
+against 77.8\%)~\cite{pal2000headtremor}. Headache attacks can already be
+forecast within individuals from stress diaries~\cite{houle2017forecasting} and
+from wearable and diary data with machine
+learning~\cite{stubberud2023migraine}. In such a case, a forecast of
+oscillation onset could allow treatment before the symptom begins.
+
+\section{A Research Tool}
+Finding the 92 oscillations required watching about five hours of video by hand. A forecast
+could switch on costly recording, such as eye tracking or high-frame-rate video,
+only when risk is high. With the alarm on 23--32\% of the time at 60--90\,s
+horizons, about two thirds of the recording time could be skipped while still
+capturing about 85--90\% of oscillation onsets.
+
+% =============================================================================
+% Replace the old Section 8.2 "Future Work" with the chapter below.
+\chapter{Future Work}
+\label{ch:future}
+
+\begin{enumerate}[leftmargin=*]
+\item \textbf{More participants.} Repeat the study with other people who have
+nystagmus and head oscillations, to learn whether the low-heart-rate pattern is
+shared or personal~\cite{fisher2018idiographic}.
+\item \textbf{Live testing.} Run the final model in real time on new recordings,
+with the model and alarm level fixed beforehand, as prospective tests are
+done in seizure forecasting~\cite{kuhlmann2018seizure}.
+\item \textbf{Testing the cue.} Use a micro-randomised trial, in which cues are
+given or withheld at random when risk is high, to test whether a cue prevents
+or shortens oscillations~\cite{klasnja2015mrt}.
+\item \textbf{Recording activity and context.} Note what the participant is
+doing (reading, talking, resting), so that a low heart rate from calm can be
+separated from one caused by a particular activity.
+\item \textbf{More sensors.} Add skin conductance, breathing rate and head
+motion from a small motion sensor. The freezing-of-gait study found that skin
+conductance gave the earliest warning~\cite{mazilu2015fog}.
+\item \textbf{Finer labels.} Mark oscillation start and end at video-frame
+level instead of whole seconds, so that shorter horizons can be tested.
+\item \textbf{The first oscillation of a cluster.} Develop models aimed at the
+first oscillation after a quiet period, where event history cannot help.
+\item \textbf{Other movement disorders.} Adapt the camera tracking to hand
+tremor in Parkinson's disease, check it against clinician-marked video, and
+then study heartbeat changes around tremor in the same way.
+\item \textbf{Protecting the method.} Assess whether the combined method of
+automatic oscillation marking, heartbeat matching and onset forecasting can be
+patented.
+\end{enumerate}

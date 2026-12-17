@@ -1,0 +1,15 @@
+/Users/lishaaaa/Desktop/Nystagmus/.venv/lib/python3.12/site-packages/statsmodels/genmod/families/links.py:203: RuntimeWarning: overflow encountered in exp
+  t = np.exp(-z)
+H= 10s A5-states       pooled AUC=0.396 within-day AUC=0.707
+/Users/lishaaaa/Desktop/Nystagmus/.venv/lib/python3.12/site-packages/statsmodels/genmod/families/links.py:203: RuntimeWarning: overflow encountered in exp
+  t = np.exp(-z)
+H= 30s A5-states       pooled AUC=0.377 within-day AUC=0.602
+H= 60s A5-states       pooled AUC=0.386 within-day AUC=0.700
+H= 10s A5-states+hist  pooled AUC=0.830 within-day AUC=0.624
+H= 30s A5-states+hist  pooled AUC=0.799 within-day AUC=0.621
+H= 60s A5-states+hist  pooled AUC=0.775 within-day AUC=0.599
+ state  hours  onsets  onsets_per_h  pc1_mean_of_state  K_selected
+     0  1.842      21        11.401             -1.680           4
+     1  1.126      19        16.872              0.671           4
+     2  0.176       7        39.873              0.686           4
+     3  1.566      44        28.100              1.414           4

@@ -1,0 +1,14 @@
+events=92 clustered (another event within previous 60 s)=66 control windows=405
+pooled hr       pre=   78.25 ctrl=   83.31 d=-1.25
+pooled meanRR   pre=  767.55 ctrl=  722.89 d=+1.26
+pooled rmssd    pre=   32.90 ctrl=   30.28 d=+0.44
+pooled sdnn     pre=   45.15 ctrl=   45.20 d=-0.00
+pooled slopeRR  pre=    0.10 ctrl=    0.00 d=+0.11
+
+within-session z of pre-onset HR and RMSSD (controls of the same session as reference):
+SESS_20261122_202328 n=  9 z_HR=+0.35 z_RMSSD=-0.33
+SESS_20261123_140246 n=  4 z_HR=-0.06 z_RMSSD=-0.07
+SESS_20261130_190216 n= 56 z_HR=-0.89 z_RMSSD=+1.37
+SESS_20261202_181615 n=  6 z_HR=-1.17 z_RMSSD=+0.29
+SESS_20261202_202029 n=  2 z_HR=-1.52 z_RMSSD=+1.82
+SESS_20261203_105622 n= 15 z_HR=-1.66 z_RMSSD=+0.34

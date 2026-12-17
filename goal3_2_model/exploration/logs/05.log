@@ -1,0 +1,9 @@
+hr_level     AUC=0.736
+hr_contrast  AUC=0.477
+hr_slope     AUC=0.464
+hr_sd        AUC=0.534
+rmssd        AUC=0.567
+rmssd_ratio  AUC=0.450
+minutes_in   AUC=0.497
+hr_mean_300  AUC=0.754
+hr_mean_300 after removing per-session quadratic time trend: mean AUC 0.700
