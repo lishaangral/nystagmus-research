@@ -1,0 +1,36 @@
+{
+  "session_id": "SESS_20261122_202328",
+  "goal": 3,
+  "session_start_utc": "2026-11-22T14:53:28.286+00:00",
+  "session_end_utc": "2026-11-22T15:28:28.269+00:00",
+  "session_duration_s": 2099.977,
+  "baseline_calibration": false,
+  "cooldown_s": 0,
+  "required_direction_changes": 4,
+  "oscillation_timeout_s": 2.0,
+  "velocity_threshold_px": 1.0,
+  "ema_alpha": 0.4,
+  "video_file": "full_session.mp4",
+  "probable_oscillations_file": "probable oscillations.csv",
+  "actual_oscillations_file": "actual oscillations.csv",
+  "video_link_file": "video_link.txt",
+  "manual_review_status": "completed",
+  "manual_review_result": "verified_oscillations_present",
+  "verified_oscillation_count": 9,
+  "video_output_fps": 30.0,
+  "video_output_resolution": [
+    640,
+    360
+  ],
+  "video_start_s": 3.972811,
+  "rr_timestamp_method": "Reconstructed locally from RR durations; the first interval after connection or a timing gap is anchored to BLE packet reception time.",
+  "camera_resolution": [
+    1280,
+    720
+  ],
+  "camera_reported_fps": 30.0,
+  "video_frames_written": 62852,
+  "video_duration_s": 2095.067,
+  "rr_rows": 2673,
+  "candidate_count": 13
+}
